@@ -164,4 +164,52 @@ describe("conditions: diagnostics", () => {
     expect(diagnostics[0]!.code).toBe("sql-parse-error");
     expect(diagnostics[0]!.message).not.toMatch(/^syntax error/i);
   });
+
+  it("rejects trailing SQL after a valid expression (where-tail)", () => {
+    const { expr, diagnostics } = parse("created_by = me where false");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("sql-parse-error");
+    expect(diagnostics[0]!.message).toContain("where");
+    expect(diagnostics[0]!.pos.column).toBe(17);
+  });
+
+  it("rejects trailing SQL after a valid expression (comma)", () => {
+    const { expr, diagnostics } = parse("a = 1, b = 2");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("sql-parse-error");
+  });
+
+  it("rejects trailing SQL after a valid expression (semicolon)", () => {
+    const { expr, diagnostics } = parse("status = 'draft'; drop table x");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("sql-parse-error");
+  });
+
+  it("rejects trailing SQL (order by)", () => {
+    const { expr, diagnostics } = parse("x = 1 order by y");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("sql-parse-error");
+  });
+
+  it("flags null on the left of =", () => {
+    const { expr, diagnostics } = parse("null = org_id");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("compare-null");
+  });
+
+  it("flags null inside 'in' list", () => {
+    const { expr, diagnostics } = parse("status not in ('draft', null)");
+    expect(expr).toBeNull();
+    const d = diagnostics.find((x) => x.code === "null-in-list");
+    expect(d).toBeDefined();
+    expect(d!.hint).toContain("is null");
+  });
+
+  it("flags a schema-qualified function call", () => {
+    const { expr, diagnostics } = parse("pg_catalog.member_of(org_id)");
+    expect(expr).toBeNull();
+    const d = diagnostics.find((x) => x.code === "qualified-call");
+    expect(d).toBeDefined();
+    expect(d!.message).toContain("pg_catalog.member_of");
+  });
 });

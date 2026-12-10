@@ -34,6 +34,7 @@ import {
   type Table,
 } from "./types.js";
 import { parseCondition } from "./conditions.js";
+import { valueOffsetToSource } from "./yaml-pos.js";
 
 const SCHEMA_PATH = fileURLToPath(
   new URL("../schema/rules.schema.json", import.meta.url)
@@ -109,10 +110,10 @@ export function loadRules(dir: string, cwd: string = process.cwd()): LoadedRules
         loadConfig(out, rel, lc, doc);
         break;
       case "relations":
-        loadRelations(out, rel, lc, doc);
+        loadRelations(out, rel, source, lc, doc);
         break;
       case "resource":
-        loadResource(out, rel, lc, doc);
+        loadResource(out, rel, source, lc, doc);
         break;
     }
   }
@@ -156,6 +157,7 @@ function loadConfig(
 function loadRelations(
   out: LoadedRules,
   file: string,
+  source: string,
   lc: LineCounter,
   doc: Document
 ): void {
@@ -167,6 +169,7 @@ function loadRelations(
   const root = doc.contents;
   if (!isMap(root)) return;
 
+  const seen = new Map<string, Position>();
   for (const pair of root.items) {
     const keyNode = pair.key as Scalar;
     const valueNode = pair.value;
@@ -183,21 +186,39 @@ function loadRelations(
       });
       continue;
     }
+    const name = match[1]!;
     const parameters = (match[2] ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const previous = seen.get(name);
+    if (previous) {
+      out.diagnostics.push({
+        severity: "error",
+        code: "duplicate-relation",
+        message: `relation '${name}' is defined more than once.`,
+        pos: keyPos,
+        hint: `first defined at ${previous.file}:${previous.line}:${previous.column}.`,
+      });
+    } else {
+      seen.set(name, keyPos);
+    }
+
     if (!isMap(valueNode)) continue; // schema already errored
     const table = scalarValue(valueNode, "table");
-    const where = scalarValue(valueNode, "where");
-    if (!table || where === undefined) continue; // schema already errored
+    const wherePair = pairFor(valueNode, "where");
+    if (!table || !wherePair || !isScalar(wherePair.value)) continue;
 
-    const wherePair = pairFor(valueNode, "where")!;
-    const wherePos = offsetToPos(file, lc, startOf(wherePair.value as Node));
-    const whereCondition = makeCondition(out, where, wherePos);
+    const whereCondition = makeCondition(
+      out,
+      wherePair.value as Scalar,
+      source,
+      lc,
+      file
+    );
     out.relations.push({
-      name: match[1]!,
+      name,
       parameters,
       table,
       where: whereCondition,
@@ -208,10 +229,19 @@ function loadRelations(
 
 function makeCondition(
   out: LoadedRules,
-  text: string,
-  pos: Position
+  node: Scalar,
+  source: string,
+  lc: LineCounter,
+  file: string
 ): Condition {
-  const { expr, diagnostics } = parseCondition(text, pos);
+  const text = String(node.value ?? "");
+  const mapOffset = (vOff: number): Position => {
+    const sOff = valueOffsetToSource(node, source, vOff);
+    const lp = lc.linePos(sOff);
+    return { file, line: lp.line, column: lp.col };
+  };
+  const pos = mapOffset(0);
+  const { expr, diagnostics } = parseCondition(text, pos, mapOffset);
   for (const d of diagnostics) out.diagnostics.push(d);
   return { text, pos, expr };
 }
@@ -221,6 +251,7 @@ function makeCondition(
 function loadResource(
   out: LoadedRules,
   file: string,
+  source: string,
   lc: LineCounter,
   doc: Document
 ): void {
@@ -254,6 +285,7 @@ function loadResource(
       const branches = normaliseAction(
         out,
         file,
+        source,
         lc,
         actionName,
         actionValueNode
@@ -274,28 +306,27 @@ function isAction(s: string): s is Action {
 function normaliseAction(
   out: LoadedRules,
   file: string,
+  source: string,
   lc: LineCounter,
   _action: Action,
   node: Node
 ): Branch[] {
   if (isScalar(node)) {
-    const text = String(node.value ?? "");
-    const pos = offsetToPos(file, lc, startOf(node));
-    return [{ pos, who: makeCondition(out, text, pos) }];
+    const cond = makeCondition(out, node as Scalar, source, lc, file);
+    return [{ pos: cond.pos, who: cond }];
   }
   if (isMap(node)) {
-    const b = branchFromMap(out, file, lc, node);
+    const b = branchFromMap(out, file, source, lc, node);
     return b ? [b] : [];
   }
   if (isSeq(node)) {
     const branches: Branch[] = [];
     for (const item of node.items) {
       if (isScalar(item)) {
-        const text = String(item.value ?? "");
-        const pos = offsetToPos(file, lc, startOf(item as Node));
-        branches.push({ pos, who: makeCondition(out, text, pos) });
+        const cond = makeCondition(out, item as Scalar, source, lc, file);
+        branches.push({ pos: cond.pos, who: cond });
       } else if (isMap(item)) {
-        const b = branchFromMap(out, file, lc, item);
+        const b = branchFromMap(out, file, source, lc, item);
         if (b) branches.push(b);
       }
     }
@@ -307,28 +338,18 @@ function normaliseAction(
 function branchFromMap(
   out: LoadedRules,
   file: string,
+  source: string,
   lc: LineCounter,
   node: YAMLMap
 ): Branch | null {
   const branch: Branch = { pos: offsetToPos(file, lc, startOf(node)) };
 
   const who = scalarPair(node, "who");
-  if (who)
-    branch.who = makeCondition(out, who.value, offsetToPos(file, lc, startOf(who.node)));
+  if (who) branch.who = makeCondition(out, who.node, source, lc, file);
   const whileP = scalarPair(node, "while");
-  if (whileP)
-    branch.while = makeCondition(
-      out,
-      whileP.value,
-      offsetToPos(file, lc, startOf(whileP.node))
-    );
+  if (whileP) branch.while = makeCondition(out, whileP.node, source, lc, file);
   const stays = scalarPair(node, "stays");
-  if (stays)
-    branch.stays = makeCondition(
-      out,
-      stays.value,
-      offsetToPos(file, lc, startOf(stays.node))
-    );
+  if (stays) branch.stays = makeCondition(out, stays.node, source, lc, file);
   const sql = scalarPair(node, "sql");
   if (sql)
     branch.sql = { text: sql.value, pos: offsetToPos(file, lc, startOf(sql.node)) };
@@ -363,6 +384,14 @@ function branchFromMap(
       message: "branch needs a 'who' key (or 'sql' as an escape hatch).",
       pos: branch.pos,
       hint: "add 'who: <condition>' saying who this branch grants to.",
+    });
+  } else if (branch.who && branch.sql) {
+    out.diagnostics.push({
+      severity: "error",
+      code: "who-and-sql",
+      message: "a branch cannot have both 'who' and 'sql'; 'sql' replaces 'who'.",
+      pos: branch.sql.pos,
+      hint: "remove one of the two.",
     });
   }
 

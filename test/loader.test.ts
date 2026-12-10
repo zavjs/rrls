@@ -307,6 +307,133 @@ describe("loader: conditions", () => {
     const { diagnostics } = loadRules(dir);
     expect(errorsOf(diagnostics).some((d) => d.code === "compare-null")).toBe(true);
   });
+
+  it("flags duplicate relation names", () => {
+    write(
+      "relations.yaml",
+      [
+        "member_of(org):",       // 1
+        "  table: memberships",
+        "  where: user_id = me",
+        "member_of(x):",         // 4
+        "  table: memberships",
+        "  where: user_id = me",
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const dup = errorsOf(diagnostics).find((d) => d.code === "duplicate-relation");
+    expect(dup).toBeDefined();
+    expect(dup!.pos.line).toBe(4);
+    expect(dup!.hint).toContain("1:1");
+  });
+
+  it("flags a branch that has both 'who' and 'sql'", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",                 // 1
+        "  update:",                 // 2
+        "    who: created_by = me",  // 3
+        "    sql: 'true'",           // 4
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "who-and-sql");
+    expect(d).toBeDefined();
+    expect(d!.pos.line).toBe(4);
+  });
+});
+
+describe("loader: position mapping through quoted and block scalars", () => {
+  it("maps inside a single-quoted scalar past the opening quote", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",
+        "  read: 'created_by = null'",
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "compare-null");
+    expect(d).toBeDefined();
+    // "created_by = null" opens at col 9 ('); value starts at col 10. 'null' is 13 chars in.
+    expect(d!.pos).toMatchObject({ line: 2, column: 23 });
+  });
+
+  it("maps inside a double-quoted scalar past the opening quote", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",
+        '  read: "created_by = null"',
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "compare-null");
+    expect(d).toBeDefined();
+    expect(d!.pos).toMatchObject({ line: 2, column: 23 });
+  });
+
+  it("maps inside a block literal scalar across lines", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",                    // 1
+        "  update:",                    // 2
+        "    - who: created_by = me",   // 3
+        "      stays: |",               // 4
+        "        other_col = 1",        // 5
+        "        or x = null",          // 6
+        "        or y = 2",             // 7
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "compare-null");
+    expect(d).toBeDefined();
+    expect(d!.pos.line).toBe(6);
+    expect(d!.pos.column).toBe(16);
+  });
+
+  it("maps inside a plain multi-line scalar", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",            // 1
+        "  read: created_by",   // 2
+        "    = null",           // 3
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "compare-null");
+    expect(d).toBeDefined();
+    expect(d!.pos.line).toBe(3);
+    expect(d!.pos.column).toBe(7);
+  });
+});
+
+describe("loader: trailing SQL in conditions", () => {
+  it("flags a trailing SQL clause with the right column", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",
+        '  read: "created_by = me where false"',
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find((e) => e.code === "sql-parse-error");
+    expect(d).toBeDefined();
+    // 'where' lands at column 26 inside the quoted value.
+    expect(d!.pos).toMatchObject({ line: 2, column: 26 });
+    expect(d!.message).toContain("where");
+  });
 });
 
 describe("formatDiagnostic", () => {
