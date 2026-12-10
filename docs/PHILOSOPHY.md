@@ -26,7 +26,7 @@ If RLS can't enforce something, say so. Don't emit SQL that looks like it does. 
 
 ## 5. Readable beats short
 
-The grammar reads like a sentence: who, which rows, while, stays, must set. When a shorter syntax would be harder to read aloud, keep the longer one. Output follows the same rule: `explain` and `check` mirror the rules file column by column, so the reviewer compares like with like.
+A rule reads top to bottom as who, while, stays, set, and each condition is plain SQL that anyone who knows Postgres already reads. We don't invent syntax: YAML gives the structure, SQL gives the conditions. When a shorter form would be harder to read aloud, keep the longer one. Output follows the same rule: `explain` and `check` mirror the rules file column by column, so the reviewer compares like with like.
 
 ## 6. Errors teach
 

@@ -17,11 +17,18 @@ Access rules live in a short, readable file per resource. rrls compiles them to 
 
 ```yaml
 invoices:
-  read:   member_of(org_id)
-  create: member_of(org_id), must set created_by = me
-  update: created_by = me while status = 'draft' stays status in ('draft', 'sent')
-          or admin_of(org_id)
-  delete: admin_of(org_id) while status = 'draft'
+  read: member_of(org_id)
+  create:
+    who: member_of(org_id)
+    set: { created_by: me }
+  update:
+    - who: created_by = me
+      while: status = 'draft'
+      stays: status in ('draft', 'sent')
+    - who: admin_of(org_id)
+  delete:
+    who: admin_of(org_id)
+    while: status = 'draft'
 ```
 
 ## Who it's for
@@ -38,7 +45,7 @@ rrls feeds existing tools rather than replacing them: the output is plain SQL th
 
 ## v1 scope
 
-1. The rules format: `read`, `create`, `update`, `delete`, with `while`, `stays`, `must set` and relations, including multi-hop paths.
+1. The rules format: `read`, `create`, `update`, `delete`, with `who`, `while`, `stays`, `set` and relations, including multi-hop paths.
 2. `validate`, `compile` and `check` against plain Postgres and Supabase. The identity line is the only difference between them.
 3. The LEAK/BLOCK grid and one-sentence explanations in the terminal, plus a markdown report.
 4. `explain` and `diff` in the table formats from the spec.
