@@ -1,0 +1,16 @@
+invoices:
+  read: member_of(org_id)
+
+  create:
+    who: member_of(org_id)
+    set: { created_by: me }
+
+  update:
+    - who: created_by = me
+      while: status = 'draft'
+      stays: status in ('draft', 'sent')
+    - who: admin_of(org_id)
+
+  delete:
+    who: admin_of(org_id)
+    while: status = 'draft'

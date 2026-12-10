@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rrls.dev/schema/rules.schema.json",
+  "title": "rrls rules files",
+  "description": "Three sub-schemas, one per file kind. Pick the right one by filename: rls.config.yaml, relations.yaml, *.rls.yaml.",
+  "$defs": {
+    "config": {
+      "type": "object",
+      "required": ["identity"],
+      "additionalProperties": false,
+      "properties": {
+        "identity": { "type": "string" },
+        "schema": { "type": "string" },
+        "database_url": { "type": "string" },
+        "migrations": { "type": "string" }
+      }
+    },
+
+    "relations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["table", "where"],
+        "additionalProperties": false,
+        "properties": {
+          "table": { "type": "string" },
+          "where": { "type": "string" }
+        }
+      }
+    },
+
+    "resource": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "read":   { "$ref": "#/$defs/action" },
+          "create": { "$ref": "#/$defs/action" },
+          "update": { "$ref": "#/$defs/action" },
+          "delete": { "$ref": "#/$defs/action" }
+        }
+      }
+    },
+
+    "action": {
+      "anyOf": [
+        { "type": "string" },
+        { "$ref": "#/$defs/branch" },
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              { "type": "string" },
+              { "$ref": "#/$defs/branch" }
+            ]
+          }
+        }
+      ]
+    },
+
+    "branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "who":   { "type": "string" },
+        "while": { "type": "string" },
+        "stays": { "type": "string" },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "number", "boolean", "null"]
+          }
+        },
+        "sql":   { "type": "string" }
+      }
+    }
+  }
+}

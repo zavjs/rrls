@@ -1,0 +1,5 @@
+invoices:
+  update:
+    - wile: created_by = me
+      stays: status in ('draft', 'sent')
+    - while: status = 'draft'
