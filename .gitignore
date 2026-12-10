@@ -1,2 +1,7 @@
 CLAUDE.md
 DECISIONS.md
+.claude
+node_modules
+dist
+.env
+.DS_Store
