@@ -417,6 +417,27 @@ describe("loader: position mapping through quoted and block scalars", () => {
   });
 });
 
+describe("loader: unterminated strings", () => {
+  it("points at the opening quote in a plain scalar", () => {
+    write(
+      "a.rls.yaml",
+      [
+        "invoices:",            // 1
+        "  read: status = 'draft", // 2
+        "",
+      ].join("\n")
+    );
+    const { diagnostics } = loadRules(dir);
+    const d = errorsOf(diagnostics).find(
+      (e) => e.code === "unterminated-string"
+    );
+    expect(d).toBeDefined();
+    // `status = ` is 9 chars from col 9 of the value; opening quote lands
+    // at col 18.
+    expect(d!.pos).toMatchObject({ line: 2, column: 18 });
+  });
+});
+
 describe("loader: trailing SQL in conditions", () => {
   it("flags a trailing SQL clause with the right column", () => {
     write(
