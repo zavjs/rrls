@@ -41,4 +41,17 @@ describe("rrls cli", () => {
     expect(r.stderr).toContain("unknown command");
     expect(r.stderr).toContain("bogus");
   });
+
+  it("validate on the good fixture exits 0 and says 'rules ok'", () => {
+    const r = run(["validate", "examples/basic/rls"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("rules ok");
+  });
+
+  it("validate on a broken fixture exits 1 with a shape error", () => {
+    const r = run(["validate", "test/fixtures/bad"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("unknown-key");
+    expect(r.stderr).toContain("missing-who");
+  });
 });

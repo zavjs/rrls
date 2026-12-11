@@ -1,0 +1,4 @@
+identity: current_setting('app.user_id', true)::uuid
+schema: public
+database_url: env:DATABASE_URL
+migrations: supabase/migrations

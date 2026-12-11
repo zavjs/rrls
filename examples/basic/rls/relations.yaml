@@ -1,0 +1,15 @@
+member_of(org):
+  table: memberships
+  where: user_id = me and org_id = org
+
+admin_of(org):
+  table: memberships
+  where: user_id = me and org_id = org and role = 'admin'
+
+folder_member(f):
+  table: folders
+  where: id = f and member_of(org_id)
+
+shared_with_me:
+  table: document_shares
+  where: document_id = row.id and user_id = me
