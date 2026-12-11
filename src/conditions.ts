@@ -36,18 +36,30 @@ export function parseCondition(
       offset?: number;
       token?: { offset?: number; text?: string; _location?: { start?: number } };
     };
-    const tokenStart = err.token?._location?.start ?? err.token?.offset;
-    const off =
-      typeof tokenStart === "number"
-        ? tokenStart
-        : typeof err.offset === "number"
-          ? err.offset
-          : 0;
+    const message = err.message ?? "sql parse error.";
+    let off = err.token?._location?.start ?? err.token?.offset;
+    if (typeof off !== "number") {
+      // Lexer errors (e.g. unterminated string) don't carry a token; the
+      // only position signal is the "at line N col M" in the message.
+      const m = message.match(/at line (\d+) col (\d+)/i);
+      if (m) {
+        off = textOffsetFromLineCol(text, Number(m[1]), Number(m[2]));
+      }
+    }
+    if (typeof off !== "number") off = err.offset ?? 0;
+    // If we're pointing at a bare quote and the string never closes, back
+    // up to the opening quote and switch to a clearer message.
+    const unterminated = isUnterminatedQuoteAt(text, off);
     diagnostics.push({
       severity: "error",
-      code: "sql-parse-error",
-      message: rewordParseError(err.message ?? "sql parse error.", err.token?.text),
+      code: unterminated ? "unterminated-string" : "sql-parse-error",
+      message: unterminated
+        ? "string is not closed before end of condition."
+        : rewordParseError(message, err.token?.text),
       pos: map(Math.max(0, Math.min(off, text.length))),
+      ...(unterminated
+        ? { hint: "add a closing quote, or use '' inside a single-quoted string to mean a literal quote." }
+        : {}),
     });
     return { expr: null, diagnostics };
   }
@@ -88,6 +100,41 @@ function rewordParseError(msg: string, tokenText?: string): string {
     .replace(/\.$/, "")
     .trim();
   return stripped ? stripped + "." : "sql parse error.";
+}
+
+function textOffsetFromLineCol(text: string, line: number, col: number): number {
+  let si = 0;
+  let curLine = 1;
+  while (curLine < line && si < text.length) {
+    if (text[si] === "\n") curLine++;
+    si++;
+  }
+  return Math.min(si + Math.max(0, col - 1), text.length);
+}
+
+function isUnterminatedQuoteAt(text: string, offset: number): boolean {
+  const ch = text[offset];
+  if (ch !== "'" && ch !== '"') return false;
+  // Scan forward from after this quote; if we reach end of text without
+  // finding a matching closing quote (respecting '' doubling for single
+  // quotes), it's unterminated.
+  let i = offset + 1;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === ch) {
+      if (ch === "'" && text[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return false;
+    }
+    if (ch === '"' && c === "\\" && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  return true;
 }
 
 function fallbackMap(text: string, base: Position, offset: number): Position {
