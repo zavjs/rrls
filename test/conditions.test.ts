@@ -205,6 +205,22 @@ describe("conditions: diagnostics", () => {
     expect(d!.hint).toContain("is null");
   });
 
+  it("flags an unterminated string at the opening quote", () => {
+    const { expr, diagnostics } = parse("status = 'draft");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("unterminated-string");
+    expect(diagnostics[0]!.pos.column).toBe(10);
+    expect(diagnostics[0]!.hint).toContain("closing quote");
+  });
+
+  it("flags an unterminated string on a later line of the condition", () => {
+    const { expr, diagnostics } = parse("a = 1\nor b = 'oops");
+    expect(expr).toBeNull();
+    expect(diagnostics[0]!.code).toBe("unterminated-string");
+    expect(diagnostics[0]!.pos.line).toBe(2);
+    expect(diagnostics[0]!.pos.column).toBe(8);
+  });
+
   it("flags a schema-qualified function call", () => {
     const { expr, diagnostics } = parse("pg_catalog.member_of(org_id)");
     expect(expr).toBeNull();
